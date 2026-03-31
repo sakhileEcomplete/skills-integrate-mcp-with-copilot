@@ -10,6 +10,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 import os
 from pathlib import Path
+import json
+import secrets
+from fastapi import Depends
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -18,6 +22,27 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+security = HTTPBearer()
+logged_in_teachers = set()
+
+with open('teachers.json') as f:
+    teachers = json.load(f)['teachers']
+
+@app.post("/login")
+def login(credentials: dict):
+    username = credentials.get('username')
+    password = credentials.get('password')
+    if teachers.get(username) == password:
+        token = f"{username}:{secrets.token_hex(16)}"
+        logged_in_teachers.add(token)
+        return {"token": token}
+    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+def verify_teacher(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    if credentials.credentials not in logged_in_teachers:
+        raise HTTPException(status_code=401, detail="Not authorized")
+    return credentials.credentials.split(':')[0]
 
 # In-memory activity database
 activities = {
@@ -88,7 +113,7 @@ def get_activities():
     return activities
 
 
-@app.post("/activities/{activity_name}/signup")
+@app.post("/activities/{activity_name}/signup", dependencies=[Depends(verify_teacher)])
 def signup_for_activity(activity_name: str, email: str):
     """Sign up a student for an activity"""
     # Validate activity exists
@@ -110,7 +135,7 @@ def signup_for_activity(activity_name: str, email: str):
     return {"message": f"Signed up {email} for {activity_name}"}
 
 
-@app.delete("/activities/{activity_name}/unregister")
+@app.delete("/activities/{activity_name}/unregister", dependencies=[Depends(verify_teacher)])
 def unregister_from_activity(activity_name: str, email: str):
     """Unregister a student from an activity"""
     # Validate activity exists
