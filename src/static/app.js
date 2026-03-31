@@ -1,8 +1,59 @@
 document.addEventListener("DOMContentLoaded", () => {
   const activitiesList = document.getElementById("activities-list");
-  const activitySelect = document.getElementById("activity");
-  const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const loginBtn = document.getElementById('login-btn');
+  const logoutBtn = document.getElementById('logout-btn');
+  const loginModal = document.getElementById('login-modal');
+  const loginForm = document.getElementById('login-form');
+  const loginMessage = document.getElementById('login-message');
+  const closeModal = document.querySelector('.close');
+
+  let token = localStorage.getItem('token');
+  let loggedIn = !!token;
+
+  if (loggedIn) {
+    loginBtn.style.display = 'none';
+    logoutBtn.style.display = 'block';
+  } else {
+    loginBtn.style.display = 'block';
+    logoutBtn.style.display = 'none';
+  }
+
+  loginBtn.addEventListener('click', () => {
+    loginModal.classList.remove('hidden');
+  });
+
+  closeModal.addEventListener('click', () => {
+    loginModal.classList.add('hidden');
+  });
+
+  logoutBtn.addEventListener('click', () => {
+    localStorage.removeItem('token');
+    location.reload();
+  });
+
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const username = document.getElementById('username').value;
+    const password = document.getElementById('password').value;
+    try {
+      const response = await fetch('/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+      });
+      const result = await response.json();
+      if (response.ok) {
+        localStorage.setItem('token', result.token);
+        loginModal.classList.add('hidden');
+        location.reload();
+      } else {
+        loginMessage.textContent = result.detail;
+      }
+    } catch (error) {
+      loginMessage.textContent = 'Login failed';
+    }
+  });
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -18,24 +69,22 @@ document.addEventListener("DOMContentLoaded", () => {
         const activityCard = document.createElement("div");
         activityCard.className = "activity-card";
 
-        const spotsLeft =
-          details.max_participants - details.participants.length;
+        const spotsLeft = details.max_participants - details.participants.length;
 
-        // Create participants HTML with delete icons instead of bullet points
-        const participantsHTML =
-          details.participants.length > 0
-            ? `<div class="participants-section">
+        // Create participants HTML with delete icons if logged in
+        const participantsHTML = details.participants.length > 0
+          ? `<div class="participants-section">
               <h5>Participants:</h5>
               <ul class="participants-list">
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${loggedIn ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button>` : ''}</li>`
                   )
                   .join("")}
               </ul>
             </div>`
-            : `<p><em>No participants yet</em></p>`;
+          : `<p><em>No participants yet</em></p>`;
 
         activityCard.innerHTML = `
           <h4>${name}</h4>
@@ -48,35 +97,40 @@ document.addEventListener("DOMContentLoaded", () => {
         `;
 
         activitiesList.appendChild(activityCard);
-
-        // Add option to select dropdown
-        const option = document.createElement("option");
-        option.value = name;
-        option.textContent = name;
-        activitySelect.appendChild(option);
       });
 
-      // Add event listeners to delete buttons
-      document.querySelectorAll(".delete-btn").forEach((button) => {
-        button.addEventListener("click", handleUnregister);
-      });
+      if (loggedIn) {
+        // Add teacher section for adding students
+        const teacherSection = document.createElement("section");
+        teacherSection.innerHTML = `
+          <h3>Add Student to Activity</h3>
+          <form id="add-student-form">
+            <div class="form-group">
+              <label for="student-email">Student Email:</label>
+              <input type="email" id="student-email" required placeholder="student@mergington.edu" />
+            </div>
+            <div class="form-group">
+              <label for="activity-select">Select Activity:</label>
+              <select id="activity-select" required>
+                <option value="">-- Select an activity --</option>
+                ${Object.keys(activities).map(name => `<option value="${name}">${name}</option>`).join('')}
+              </select>
+            </div>
+            <button type="submit">Add Student</button>
+          </form>
+        `;
+        document.querySelector('main').appendChild(teacherSection);
+        document.getElementById('add-student-form').addEventListener('submit', handleAddStudent);
+      }
+
+      // Add event listeners to delete buttons if logged in
+      if (loggedIn) {
+        document.querySelectorAll(".delete-btn").forEach((button) => {
+          button.addEventListener("click", handleUnregister);
+        });
+      }
     } catch (error) {
-      activitiesList.innerHTML =
-        "<p>Failed to load activities. Please try again later.</p>";
-      console.error("Error fetching activities:", error);
-    }
-  }
-
-  // Handle unregister functionality
-  async function handleUnregister(event) {
-    const button = event.target;
-    const activity = button.getAttribute("data-activity");
-    const email = button.getAttribute("data-email");
-
-    try {
-      const response = await fetch(
-        `/activities/${encodeURIComponent(
-          activity
+      activitiesList.innerHTML = "<p>Failed to load activities. Please try again later.</p>";
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
